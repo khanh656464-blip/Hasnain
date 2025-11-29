@@ -21,9 +21,16 @@ export default function Navbar() {
             3D Creator
           </Button>
         </Link>
-        <Button variant="ghost" className="text-foreground hover:text-primary transition-colors">
-          Contact
-        </Button>
+        <Link href="/login">
+          <Button variant="ghost" className="text-foreground hover:text-primary transition-colors">
+            Sign In
+          </Button>
+        </Link>
+        <Link href="/signup">
+          <Button size="sm" className="bg-primary text-background hover:bg-primary/90">
+            Sign Up
+          </Button>
+        </Link>
       </div>
     </motion.nav>
   );
