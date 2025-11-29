@@ -2,15 +2,19 @@ import { useState, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
 import AnimatedScene from "@/components/scene/AnimatedScene";
 import { Button } from "@/components/ui/button";
-import { Play, Pause, RotateCcw, Volume2, Upload } from "lucide-react";
+import { Play, Pause, RotateCcw, Volume2, Upload, Download, Video } from "lucide-react";
 
 export default function VideoCreator() {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioTime, setAudioTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [audioFile, setAudioFile] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
+  const [recordedChunks, setRecordedChunks] = useState<BlobPart[]>([]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -29,6 +33,78 @@ export default function VideoCreator() {
       audio.removeEventListener("ended", () => setIsPlaying(false));
     };
   }, []);
+
+  const startRecording = async () => {
+    if (!canvasRef.current) return;
+
+    try {
+      const stream = (canvasRef.current as any).captureStream(30);
+      
+      // Add audio to the stream
+      if (audioRef.current && audioRef.current.currentTime === 0) {
+        const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const source = audioContext.createMediaElementSource(audioRef.current);
+        const destination = audioContext.createMediaStreamDestination();
+        source.connect(destination);
+        
+        const audioTracks = destination.stream.getAudioTracks();
+        audioTracks.forEach((track: MediaStreamAudioTrack) => stream.addTrack(track));
+      }
+
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream, {
+        mimeType: "video/webm;codecs=vp9",
+        videoBitsPerSecond: 2500000,
+      });
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: "video/webm" });
+        downloadVideo(blob);
+      };
+
+      setMediaRecorder(recorder);
+      setRecordedChunks(chunks);
+      recorder.start();
+      setIsRecording(true);
+
+      // Start audio playback
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        audioRef.current.play();
+        setIsPlaying(true);
+      }
+    } catch (error) {
+      console.error("Failed to start recording:", error);
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      mediaRecorder.stop();
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+    }
+    setIsRecording(false);
+    setIsPlaying(false);
+  };
+
+  const downloadVideo = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `3d-visualizer-${Date.now()}.webm`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const togglePlayPause = () => {
     if (audioRef.current) {
@@ -71,7 +147,7 @@ export default function VideoCreator() {
   return (
     <div className="relative w-full min-h-screen bg-background text-foreground overflow-hidden">
       {/* 3D Canvas */}
-      <div className="absolute inset-0 w-full h-full">
+      <div className="absolute inset-0 w-full h-full" ref={canvasRef as any}>
         <AnimatedScene audioTime={audioTime} isPlaying={isPlaying} />
       </div>
 
@@ -126,26 +202,54 @@ export default function VideoCreator() {
               {/* Controls */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <Button
-                    size="lg"
-                    onClick={togglePlayPause}
-                    className="bg-primary text-background hover:bg-primary/90 h-12 w-12 p-0"
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-5 h-5" />
-                    ) : (
-                      <Play className="w-5 h-5 ml-0.5" />
-                    )}
-                  </Button>
+                  {!isRecording ? (
+                    <>
+                      <Button
+                        size="lg"
+                        onClick={togglePlayPause}
+                        className="bg-primary text-background hover:bg-primary/90 h-12 w-12 p-0"
+                      >
+                        {isPlaying ? (
+                          <Pause className="w-5 h-5" />
+                        ) : (
+                          <Play className="w-5 h-5 ml-0.5" />
+                        )}
+                      </Button>
 
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={reset}
-                    className="border-white/20 hover:bg-white/5 h-12 px-4"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </Button>
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        onClick={reset}
+                        className="border-white/20 hover:bg-white/5 h-12 px-4"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                      </Button>
+
+                      <Button
+                        size="lg"
+                        className="bg-secondary text-background hover:bg-secondary/90 h-12 px-6 ml-4"
+                        onClick={startRecording}
+                      >
+                        <Video className="w-4 h-4 mr-2" />
+                        Record Video
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-sm text-secondary font-medium flex items-center gap-2">
+                        <span className="w-2 h-2 bg-secondary rounded-full animate-pulse" />
+                        Recording...
+                      </span>
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        className="border-secondary text-secondary hover:bg-secondary/10 h-12 px-6 ml-4"
+                        onClick={stopRecording}
+                      >
+                        Stop & Export
+                      </Button>
+                    </>
+                  )}
 
                   <div className="flex items-center gap-3 ml-4">
                     <Volume2 className="w-4 h-4 text-muted-foreground" />
@@ -167,17 +271,19 @@ export default function VideoCreator() {
                   </div>
                 </div>
 
-                <label className="cursor-pointer">
-                  <span className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-                    Change Audio
-                  </span>
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    onChange={handleAudioUpload}
-                    className="hidden"
-                  />
-                </label>
+                {!isRecording && (
+                  <label className="cursor-pointer">
+                    <span className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+                      Change Audio
+                    </span>
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      onChange={handleAudioUpload}
+                      className="hidden"
+                    />
+                  </label>
+                )}
               </div>
             </>
           )}
@@ -190,8 +296,8 @@ export default function VideoCreator() {
         animate={{ opacity: 1, y: 0 }}
         className="absolute top-8 left-8 z-10"
       >
-        <h1 className="text-3xl font-display font-bold">3D Audio Visualizer</h1>
-        <p className="text-muted-foreground">Upload audio and watch it come alive</p>
+        <h1 className="text-3xl font-display font-bold">3D Video Creator</h1>
+        <p className="text-muted-foreground">Upload audio, record your 3D animation, and export as video</p>
       </motion.div>
     </div>
   );
