@@ -48,7 +48,7 @@ export default function VideoCreator() {
         source.connect(destination);
         
         const audioTracks = destination.stream.getAudioTracks();
-        audioTracks.forEach((track: MediaStreamAudioTrack) => stream.addTrack(track));
+        audioTracks.forEach((track: MediaStreamTrack) => stream.addTrack(track));
       }
 
       const chunks: BlobPart[] = [];
